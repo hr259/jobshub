@@ -1,0 +1,95 @@
+version: '3.8'
+
+services:
+  # ============================================
+  # Redis - For BullMQ Queue
+  # ============================================
+  redis:
+    image: redis:7-alpine
+    container_name: email_sender_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  # ============================================
+  # PostgreSQL (Optional - for production)
+  # ============================================
+  # Uncomment to use PostgreSQL instead of SQLite
+  # postgres:
+  #   image: postgres:15-alpine
+  #   container_name: email_sender_postgres
+  #   restart: unless-stopped
+  #   ports:
+  #     - "5432:5432"
+  #   environment:
+  #     POSTGRES_USER: email_sender
+  #     POSTGRES_PASSWORD: your_secure_password
+  #     POSTGRES_DB: email_sender
+  #   volumes:
+  #     - postgres_data:/var/lib/postgresql/data
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "pg_isready -U email_sender"]
+  #     interval: 10s
+  #     timeout: 3s
+  #     retries: 3
+
+  # ============================================
+  # Email Sender Application
+  # ============================================
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: email_sender_app
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      # - DATABASE_URL=postgresql://email_sender:your_secure_password@postgres:5432/email_sender
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    depends_on:
+      redis:
+        condition: service_healthy
+      # postgres:
+      #   condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # ============================================
+  # Redis Insight (Optional - Redis GUI)
+  # ============================================
+  redis-insight:
+    image: redis/redisinsight:latest
+    container_name: email_sender_redis_insight
+    restart: unless-stopped
+    ports:
+      - "5540:5540"
+    volumes:
+      - redis_insight_data:/data
+    depends_on:
+      - redis
+
+volumes:
+  redis_data:
+  # postgres_data:
+  redis_insight_data:
